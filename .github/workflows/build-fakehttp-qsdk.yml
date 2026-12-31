@@ -1,0 +1,105 @@
+name: Build QSDK 5.4 FakeHTTP for CR8808
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 360
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/lib/node_modules
+          sudo apt-get clean
+          df -h
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang flex bison g++ gawk gcc-multilib \
+            gettext git libncurses-dev libssl-dev python3 python3-distutils rsync \
+            unzip zlib1g-dev file wget libelf-dev
+
+      - name: Checkout QSDK 5.4 branch
+        uses: actions/checkout@v4
+
+      - name: Update and install feeds
+        run: |
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Configure target and packages
+        run: |
+          cp .github/configs/fakehttp-qsdk.config .config
+          make defconfig
+          echo "=== required package selections ==="
+          for sym in CONFIG_PACKAGE_fakehttp CONFIG_PACKAGE_kmod-nfnetlink-queue CONFIG_PACKAGE_kmod-ipt-nfqueue CONFIG_PACKAGE_iptables-mod-nfqueue; do
+            grep -q "^${sym}=y" .config || { echo "MISSING ${sym}=y"; exit 1; }
+            echo "${sym}=y OK"
+          done
+          echo "=== kernel symbols ==="
+          grep -E 'NETFILTER_NETLINK_QUEUE|NETFILTER_XT_TARGET_NFQUEUE' .config || true
+
+      - name: Download source tarballs
+        run: |
+          make -j$(nproc) download V=s 2>&1 | tee download.log
+
+      - name: Build tools and toolchain
+        run: |
+          make -j$(nproc) tools/install V=s
+          make -j$(nproc) toolchain/install V=s
+
+      - name: Build FakeHTTP package first
+        run: |
+          set -o pipefail
+          make -j$(nproc) package/fakehttp/compile V=s 2>&1 | tee fakehttp-build.log
+
+      - name: Build firmware and kmods
+        run: |
+          set -o pipefail
+          make -j$(nproc) V=s 2>&1 | tee build.log
+
+      - name: Collect artifacts
+        if: always()
+        run: |
+          mkdir -p artifact/firmware artifact/packages artifact/logs
+          cp -v build.log download.log fakehttp-build.log artifact/logs/ 2>/dev/null || true
+          if [ -d bin/targets/ipq50xx/arm ]; then
+            find bin/targets/ipq50xx/arm -maxdepth 1 -type f \( -name '*redmi_ax3000*' -o -name 'sha256sums' -o -name '*.manifest' -o -name 'version.buildinfo' \) -exec cp -v {} artifact/firmware/ \;
+          fi
+          find bin -type f \( \
+            -name 'fakehttp_*.ipk' -o \
+            -name 'kmod-nfnetlink-queue_*.ipk' -o \
+            -name 'kmod-nfnetlink_*.ipk' -o \
+            -name 'kmod-ipt-nfqueue_*.ipk' -o \
+            -name 'iptables-mod-nfqueue_*.ipk' -o \
+            -name 'libnetfilter-queue_*.ipk' -o \
+            -name 'libmnl_*.ipk' -o \
+            -name 'libnfnetlink_*.ipk' \
+            \) -exec cp -v {} artifact/packages/ \; 2>/dev/null || true
+          echo "=== artifacts ==="
+          find artifact -type f -printf '%p %s bytes\n' | sort
+
+      - name: Upload build logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fakehttp-qsdk-build-logs-${{ github.run_number }}
+          path: artifact/logs/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload firmware and packages
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fakehttp-qsdk-artifacts-${{ github.run_number }}
+          path: |
+            artifact/firmware/
+            artifact/packages/
+          if-no-files-found: warn
+          retention-days: 14
