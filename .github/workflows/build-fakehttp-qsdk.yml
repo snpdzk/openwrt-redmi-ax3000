@@ -46,6 +46,20 @@ jobs:
 
       - name: Download source tarballs
         run: |
+          set -o pipefail
+          # CodeLinaro's archive endpoint is unreliable. Prefetch the exact
+          # pinned ath-kernel commit from its official GitHub mirror and
+          # repack it under the filename expected by package/kernel/mac80211.
+          ATH_DIR=ath-kernel-2021-02-22-b157d227
+          ATH_URL=https://codeload.github.com/CodeLinaro-mirror/qsdk_kvalo_ath/tar.gz/b157d227636eb4fd9854218c4802e8dab2eadf1b
+          mkdir -p dl
+          rm -rf "/tmp/${ATH_DIR}" /tmp/ath-kernel-source.tar.gz
+          curl -fL --retry 5 --retry-delay 5 --connect-timeout 30 -o /tmp/ath-kernel-source.tar.gz "${ATH_URL}"
+          mkdir -p "/tmp/${ATH_DIR}"
+          tar -xzf /tmp/ath-kernel-source.tar.gz -C "/tmp/${ATH_DIR}" --strip-components=1
+          tar --numeric-owner --owner=0 --group=0 --mode=a-s --sort=name -C /tmp -c "${ATH_DIR}" | xz -T0 -zc -6 > "dl/${ATH_DIR}.tar.xz"
+          rm -rf "/tmp/${ATH_DIR}" /tmp/ath-kernel-source.tar.gz
+          ls -lh "dl/${ATH_DIR}.tar.xz"
           make -j$(nproc) download V=s 2>&1 | tee download.log
 
       - name: Build tools and toolchain
@@ -77,9 +91,9 @@ jobs:
             -name 'kmod-nfnetlink_*.ipk' -o \
             -name 'kmod-ipt-nfqueue_*.ipk' -o \
             -name 'iptables-mod-nfqueue_*.ipk' -o \
-            -name 'libnetfilter-queue_*.ipk' -o \
-            -name 'libmnl_*.ipk' -o \
-            -name 'libnfnetlink_*.ipk' \
+            -name 'libnetfilter-queue1_*.ipk' -o \
+            -name 'libmnl0_*.ipk' -o \
+            -name 'libnfnetlink0_*.ipk' \
             \) -exec cp -v {} artifact/packages/ \; 2>/dev/null || true
           echo "=== artifacts ==="
           find artifact -type f -printf '%p %s bytes\n' | sort
