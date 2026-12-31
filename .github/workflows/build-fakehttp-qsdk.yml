@@ -47,19 +47,17 @@ jobs:
       - name: Download source tarballs
         run: |
           set -o pipefail
-          # CodeLinaro's archive endpoint is unreliable. Prefetch the exact
-          # pinned ath-kernel commit from its official GitHub mirror and
-          # repack it under the filename expected by package/kernel/mac80211.
-          ATH_DIR=ath-kernel-2021-02-22-b157d227
-          ATH_URL=https://codeload.github.com/CodeLinaro-mirror/qsdk_kvalo_ath/tar.gz/b157d227636eb4fd9854218c4802e8dab2eadf1b
+          # CodeLinaro's archive endpoint is unreliable, so mac80211 cannot
+          # regenerate this tarball from source. Fetch only the verified
+          # generated backports file from upstream's successful QSDK build.
+          BACKPORTS_FILE=backports-20210222-5.4-qsdk-11.5.0.5.tar.xz
+          UPSTREAM_DL=https://github.com/hzyitc/openwrt-redmi-ax3000/releases/download/ci-ipq50xx-qsdk-kernel-5.4-openwrt-21.02-qsdk-11.5.05.841.1029-20240727-173350-UTC/dl.tar
           mkdir -p dl
-          rm -rf "/tmp/${ATH_DIR}" /tmp/ath-kernel-source.tar.gz
-          curl -fL --retry 5 --retry-delay 5 --connect-timeout 30 -o /tmp/ath-kernel-source.tar.gz "${ATH_URL}"
-          mkdir -p "/tmp/${ATH_DIR}"
-          tar -xzf /tmp/ath-kernel-source.tar.gz -C "/tmp/${ATH_DIR}" --strip-components=1
-          tar --numeric-owner --owner=0 --group=0 --mode=a-s --sort=name -C /tmp -c "${ATH_DIR}" | xz -T0 -zc -6 > "dl/${ATH_DIR}.tar.xz"
-          rm -rf "/tmp/${ATH_DIR}" /tmp/ath-kernel-source.tar.gz
-          ls -lh "dl/${ATH_DIR}.tar.xz"
+          # Byte range of ${BACKPORTS_FILE} inside upstream dl.tar (header at 627929600).
+          curl -fL --retry 5 --retry-delay 5 --connect-timeout 30 \
+            -r 627930112-634789387 -o "dl/${BACKPORTS_FILE}" "${UPSTREAM_DL}"
+          echo "a21d845ee16922e768bea041dd6264b95ee35c92f7a1bf5b0e3e8f44f362fbd9  dl/${BACKPORTS_FILE}" | sha256sum -c -
+          ls -lh "dl/${BACKPORTS_FILE}"
           make -j$(nproc) download V=s 2>&1 | tee download.log
 
       - name: Build tools and toolchain
