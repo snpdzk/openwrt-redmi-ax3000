@@ -28,7 +28,7 @@ define Package/fakehttp
 	CATEGORY:=Network
 	TITLE:=Obfuscate TCP connections into HTTP protocol (iptables NFQUEUE)
 	URL:=https://github.com/MikeWang000000/FakeHTTP
-	DEPENDS:=+libmnl +libnfnetlink +libnetfilter-queue +iptables-mod-nfqueue +kmod-nfnetlink-queue +kmod-ipt-nfqueue
+	DEPENDS:=+libmnl +libnfnetlink +libnetfilter-queue1 +iptables-mod-nfqueue +kmod-nfnetlink-queue +kmod-ipt-nfqueue
 endef
 
 define Package/fakehttp/conffiles
