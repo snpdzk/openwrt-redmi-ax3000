@@ -10,6 +10,8 @@ jobs:
   build:
     runs-on: ubuntu-22.04
     timeout-minutes: 360
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
     steps:
       - name: Free disk space
         run: |
@@ -27,6 +29,22 @@ jobs:
       - name: Checkout QSDK 5.4 branch
         uses: actions/checkout@v4
 
+      - name: Restore downloaded source cache
+        id: dl-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: dl
+          key: openwrt-qsdk54-dl-${{ hashFiles('.github/configs/fakehttp-qsdk.config') }}-v1
+
+      - name: Restore compiler cache
+        id: ccache
+        uses: actions/cache/restore@v4
+        with:
+          path: .ccache
+          key: openwrt-qsdk54-ccache-${{ hashFiles('.github/configs/fakehttp-qsdk.config') }}-${{ github.run_id }}
+          restore-keys: |
+            openwrt-qsdk54-ccache-${{ hashFiles('.github/configs/fakehttp-qsdk.config') }}-
+
       - name: Update and install feeds
         run: |
           ./scripts/feeds update -a
@@ -43,6 +61,7 @@ jobs:
           done
           echo "=== kernel symbols ==="
           grep -E 'NETFILTER_NETLINK_QUEUE|NETFILTER_XT_TARGET_NFQUEUE' .config || true
+          grep -q '^CONFIG_CCACHE=y' .config && echo "CONFIG_CCACHE=y OK"
 
       - name: Download source tarballs
         run: |
@@ -59,6 +78,13 @@ jobs:
           echo "a21d845ee16922e768bea041dd6264b95ee35c92f7a1bf5b0e3e8f44f362fbd9  dl/${BACKPORTS_FILE}" | sha256sum -c -
           ls -lh "dl/${BACKPORTS_FILE}"
           make -j$(nproc) download V=s 2>&1 | tee download.log
+
+      - name: Save downloaded source cache
+        if: success() && steps.dl-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: dl
+          key: openwrt-qsdk54-dl-${{ hashFiles('.github/configs/fakehttp-qsdk.config') }}-v1
 
       - name: Build tools and toolchain
         run: |
@@ -95,6 +121,13 @@ jobs:
             \) -exec cp -v {} artifact/packages/ \; 2>/dev/null || true
           echo "=== artifacts ==="
           find artifact -type f -printf '%p %s bytes\n' | sort
+
+      - name: Save compiler cache
+        if: always() && steps.ccache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .ccache
+          key: openwrt-qsdk54-ccache-${{ hashFiles('.github/configs/fakehttp-qsdk.config') }}-${{ github.run_id }}
 
       - name: Upload build logs
         if: always()
