@@ -61,7 +61,8 @@ jobs:
           done
           echo "=== kernel symbols ==="
           grep -E 'NETFILTER_NETLINK_QUEUE|NETFILTER_XT_TARGET_NFQUEUE' .config || true
-          grep -q '^CONFIG_CCACHE=y' .config && echo "CONFIG_CCACHE=y OK"
+          grep -q '^CONFIG_CCACHE=y' .config || { echo "MISSING CONFIG_CCACHE=y"; exit 1; }
+          echo "CONFIG_CCACHE=y OK"
 
       - name: Download source tarballs
         run: |
